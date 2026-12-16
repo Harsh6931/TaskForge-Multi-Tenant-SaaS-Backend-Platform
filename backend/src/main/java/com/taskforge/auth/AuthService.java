@@ -9,6 +9,7 @@ import com.taskforge.common.exception.InvalidCredentialsException;
 import com.taskforge.common.exception.InvalidTokenException;
 import com.taskforge.common.exception.TenantAccessDeniedException;
 import com.taskforge.config.JwtProperties;
+import com.taskforge.tenant.DbSessionContext;
 import com.taskforge.tenant.entity.Tenant;
 import com.taskforge.tenant.repository.TenantRepository;
 import com.taskforge.user.entity.TenantUser;
@@ -59,6 +60,7 @@ public class AuthService {
     private final JwtService              jwtService;
     private final PasswordEncoder         passwordEncoder;
     private final JwtProperties           jwtProperties;
+    private final DbSessionContext        dbSessionContext;
 
     // ── Signup ────────────────────────────────────────────────────────────────
 
@@ -128,6 +130,10 @@ public class AuthService {
             throw new InvalidCredentialsException();
         }
 
+        // Login is a public endpoint, so no user was bound to the DB session yet. Bind the
+        // now-verified user so RLS (tenant_users_self_select) shows their own memberships.
+        dbSessionContext.bindUser(user.getId());
+
         // Load all tenant memberships for this user (used for workspace switcher in frontend)
         List<TenantUser> memberships = tenantUserRepository.findAllByUserId(user.getId());
         List<TenantSummary> tenantSummaries = memberships.stream()
@@ -191,6 +197,10 @@ public class AuthService {
 
         User user = stored.getUser();
 
+        // Refresh is public (no access token) — bind the token's owner for the RLS
+        // membership lookup below.
+        dbSessionContext.bindUser(user.getId());
+
         // Reload tenant context — pick the user's first active membership
         List<TenantUser> memberships = tenantUserRepository.findAllByUserId(user.getId());
         UUID   tenantId = memberships.isEmpty() ? null : memberships.get(0).getTenant().getId();
@@ -245,6 +255,11 @@ public class AuthService {
      * @throws TenantAccessDeniedException if the user is not a member of targetTenantId
      */
     public AuthResponse switchTenant(UUID userId, UUID targetTenantId) {
+        // The target tenant is not the token's tenant, so the membership row is only
+        // visible through the user's own-memberships policy. Bind explicitly rather
+        // than relying on the caller's filter having done it.
+        dbSessionContext.bindUser(userId);
+
         TenantUser membership = tenantUserRepository
                 .findByTenantIdAndUserId(targetTenantId, userId)
                 .orElseThrow(() -> new TenantAccessDeniedException(

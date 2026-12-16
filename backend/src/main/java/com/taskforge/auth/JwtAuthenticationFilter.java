@@ -31,20 +31,14 @@ import java.util.UUID;
  *   <li>Extract the Bearer token from the {@code Authorization} header</li>
  *   <li>Validate the token's signature and expiry via {@link JwtService}</li>
  *   <li>Populate {@code SecurityContextHolder} with the user's identity and role</li>
- *   <li>Set {@code TenantContextHolder} with the tenant ID from the token claims,
- *       so the downstream {@code TenantConnectionInterceptor} can run
- *       {@code SET LOCAL app.current_tenant_id = ?} on the DB connection</li>
+ *   <li>Set {@code TenantContextHolder} with the tenant and user IDs from the token
+ *       claims, so {@link com.taskforge.tenant.TenantAwareJpaTransactionManager} binds
+ *       them to the DB session at the start of every transaction (RLS)</li>
  * </ol>
  *
- * <p><b>Interaction with TenantFilter (Phase 1 component):</b>
- * The Phase 1 {@link com.taskforge.tenant.TenantFilter} reads {@code X-Tenant-ID}
- * from the HTTP header. In Phase 2, this filter runs INSIDE Spring Security's chain
- * and sets {@code TenantContextHolder} from the JWT before any business logic runs.
- * The external {@code TenantFilter} (registered via {@code FilterRegistrationBean})
- * still executes but finds the context already set and skips — it only overwrites
- * if the header is present (which authenticated API clients won't send).
- * Both filters clear the holder in their {@code finally} blocks — the second clear
- * on an already-cleared value is a safe no-op.
+ * <p><b>The tenant comes ONLY from the signed token.</b>
+ * The Phase 1 {@code X-Tenant-ID} header filter was removed: it ran before this filter
+ * and let a client pick any tenant whenever its token carried no tenant claim.
  *
  * <p><b>Skip logic:</b>
  * If there is no {@code Authorization: Bearer} header, the filter does nothing and
@@ -116,10 +110,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
 
             // ── 4. Set tenant context for RLS ─────────────────────────────────
-            // TenantConnectionInterceptor reads this value before every DB transaction
-            // and runs: SET LOCAL app.current_tenant_id = '<tenantId>'
-            // If tenantId is null (user not yet in any tenant), no context is set —
-            // RLS will block any attempt to read tenant-scoped tables, which is correct.
+            // TenantAwareJpaTransactionManager copies these into app.current_tenant_id /
+            // app.current_user_id at the start of every DB transaction.
+            // If tenantId is null (user not yet in any tenant), no tenant is set —
+            // RLS returns zero rows from tenant-scoped tables, which is correct. The user
+            // ID still lets the user read their own memberships (tenant_users_self_select).
+            TenantContextHolder.setUserId(userId);
             if (tenantId != null) {
                 TenantContextHolder.setTenantId(tenantId);
                 log.debug("JWT auth OK — userId={} tenantId={} role={} path={}",

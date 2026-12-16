@@ -6,6 +6,8 @@ import com.taskforge.tenant.entity.Tenant;
 import com.taskforge.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.hibernate.annotations.Where;
 
 import java.time.LocalDate;
@@ -27,12 +29,18 @@ import java.util.UUID;
  * keeps this filter fast.
  *
  * <p><b>Optimistic locking:</b>
- * The {@code version} column is used for manual optimistic locking in
- * {@link com.taskforge.task.TaskService}. We do NOT use Hibernate's {@code @Version}
- * annotation because it throws {@code OptimisticLockException} deep inside the JPA flush
- * cycle, which is harder to translate to a clean 409 response. Instead, TaskService
- * performs an explicit compare-and-swap before saving and throws
- * {@link com.taskforge.common.exception.OptimisticLockConflictException} on mismatch.
+ * Two layers, because they catch different failures:
+ * <ol>
+ *   <li><b>Stale client</b> — TaskService compares the client's {@code version} with the
+ *       row it loaded and throws
+ *       {@link com.taskforge.common.exception.OptimisticLockConflictException} (409).</li>
+ *   <li><b>Concurrent writers</b> — two requests can both pass check 1 before either
+ *       commits. Hibernate's {@code @Version} makes the write
+ *       {@code UPDATE ... WHERE id = ? AND version = ?}; the loser updates 0 rows and gets
+ *       {@code ObjectOptimisticLockingFailureException}, which GlobalExceptionHandler
+ *       also maps to 409. A Java-only check cannot prevent this lost update.</li>
+ * </ol>
+ * Hibernate owns the increment — application code must never set {@code version}.
  *
  * <p><b>Status state machine:</b>
  * Valid transitions are encoded on {@link TaskStatus} — call
@@ -91,6 +99,7 @@ public class Task extends BaseEntity {
      * Current lifecycle status. Valid transitions enforced by {@link TaskStatus#canTransitionTo}.
      */
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)   // bind as the PG enum type, not varchar
     @Column(name = "status", nullable = false, columnDefinition = "task_status")
     private TaskStatus status;
 
@@ -98,6 +107,7 @@ public class Task extends BaseEntity {
      * Urgency level of the task.
      */
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)   // bind as the PG enum type, not varchar
     @Column(name = "priority", nullable = false, columnDefinition = "task_priority")
     private TaskPriority priority;
 
@@ -116,12 +126,13 @@ public class Task extends BaseEntity {
 
     /**
      * Optimistic locking version counter.
-     * Incremented by TaskService on every successful PATCH.
+     * Incremented by Hibernate on every successful update (starts at 0 on insert).
      * Clients must echo back the version they last read; a mismatch triggers 409 Conflict.
+     * Left null on new entities so Spring Data treats them as new (persist, not merge).
      */
+    @Version
     @Column(name = "version", nullable = false)
-    @Builder.Default
-    private Integer version = 0;
+    private Integer version;
 
     /**
      * Labels attached to this task via the {@code task_labels} join table.

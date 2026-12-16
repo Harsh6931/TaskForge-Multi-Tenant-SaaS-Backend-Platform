@@ -3,6 +3,8 @@ package com.taskforge.user.entity;
 import com.taskforge.tenant.entity.Tenant;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -82,6 +84,7 @@ public class TenantUser {
      * reorder — never use {@code EnumType.ORDINAL} for stored enums.
      */
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)   // bind as the PG enum type, not varchar
     @Column(name = "role", nullable = false, length = 20,
             columnDefinition = "tenant_user_role")
     private TenantUserRole role;
