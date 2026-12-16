@@ -9,8 +9,10 @@ spring:
 
     #username: postgres
     #password: 1234  # never hardcorde credentials (so no deafult password in production!)
-    username: ${DB_USER:taskforge}
-    password: ${DB_PASSWORD:taskforge}  # never hardcorde credentials (so no deafult password in production!)
+    # Runtime user: least-privilege `taskforge_app` role. It is NOT a superuser and NOT
+    # the table owner, so PostgreSQL Row-Level Security applies to every query (V10).
+    username: ${DB_USER:taskforge_app}
+    password: ${DB_PASSWORD:taskforge_app}  # never hardcorde credentials (so no deafult password in production!)
     driver-class-name: org.postgresql.Driver
     hikari:                            # springboot use HikariCP for connection pool
       maximum-pool-size: 20            # prevent stale,idle DB connection
@@ -31,6 +33,9 @@ spring:
 
   flyway:
     enabled: true                         # allow flyway manage DB migrations
+    # Migrations run as the schema owner; requests never do (owner/superuser bypasses RLS).
+    user: ${DB_MIGRATION_USER:taskforge}
+    password: ${DB_MIGRATION_PASSWORD:taskforge}
     locations: classpath:db/migration     # all migrations files Version eg(V1,V2 etc) stored here
     # TaskForge starts from a clean, Flyway-owned schema. Enabling baselining here
     # could mark V1 as already applied and skip it on a non-empty schema.
@@ -78,6 +83,8 @@ app:
   stripe:                                  # For SaaS billing
     secret-key: ${STRIPE_SECRET_KEY:sk_test_placeholder}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:whsec_placeholder}
+    success-url: ${STRIPE_SUCCESS_URL:http://localhost:5173/billing/success}   # browser lands here after paying
+    cancel-url: ${STRIPE_CANCEL_URL:http://localhost:5173/billing/cancel}      # ...or here if they back out
 
   ai-service:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}

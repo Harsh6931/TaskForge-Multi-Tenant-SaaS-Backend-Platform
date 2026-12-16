@@ -1,6 +1,7 @@
 package com.taskforge;
 
 import com.taskforge.config.JwtProperties;
+import com.taskforge.config.StripeProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -16,7 +17,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
  * Spring — putting it here on the main class is the cleaner pattern).
  */
 @SpringBootApplication
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, StripeProperties.class})
 public class TaskForgeApplication {
 
     public static void main(String[] args) {

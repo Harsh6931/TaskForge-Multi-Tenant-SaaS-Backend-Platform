@@ -19,6 +19,7 @@ import com.taskforge.task.util.CursorUtil;
 import com.taskforge.tenant.entity.Tenant;
 import com.taskforge.tenant.repository.TenantRepository;
 import com.taskforge.user.entity.User;
+import com.taskforge.user.repository.TenantUserRepository;
 import com.taskforge.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +60,7 @@ public class TaskService {
     private final ProjectRepository projectRepository;
     private final TenantRepository  tenantRepository;
     private final UserRepository    userRepository;
+    private final TenantUserRepository tenantUserRepository;
     private final LabelRepository   labelRepository;
     private final SoftDeleteService softDeleteService;
 
@@ -82,8 +84,7 @@ public class TaskService {
 
         User assignee = null;
         if (request.assigneeId() != null) {
-            assignee = userRepository.findById(request.assigneeId())
-                    .orElseThrow(() -> new ResourceNotFoundException("User (assignee)", request.assigneeId()));
+            assignee = findAssigneeInTenant(tenantId, request.assigneeId());
         }
 
         Task task = Task.builder()
@@ -227,15 +228,15 @@ public class TaskService {
             task.setDueDate(request.dueDate());
         }
         if (request.assigneeId() != null) {
-            User assignee = userRepository.findById(request.assigneeId())
-                    .orElseThrow(() -> new ResourceNotFoundException("User (assignee)", request.assigneeId()));
-            task.setAssignee(assignee);
+            task.setAssignee(findAssigneeInTenant(task.getTenant().getId(), request.assigneeId()));
         }
 
-        // ── Increment version ──────────────────────────────────────────────────
-        task.setVersion(task.getVersion() + 1);
-
-        task = taskRepository.save(task);
+        // ── Write with version guard ───────────────────────────────────────────
+        // Hibernate's @Version issues UPDATE ... WHERE version = <loaded version> and
+        // increments it. saveAndFlush (not save) forces that UPDATE now, so (a) a
+        // concurrent writer's conflict surfaces here as a 409, and (b) the response
+        // carries the new version number the client must send next time.
+        task = taskRepository.saveAndFlush(task);
         log.info("Task updated: taskId={} newVersion={} status={}", taskId, task.getVersion(), task.getStatus());
 
         return TaskResponse.from(task);
@@ -305,6 +306,21 @@ public class TaskService {
         taskRepository.save(task);
 
         log.info("Label {} removed from task {}", labelId, taskId);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /**
+     * The users table is global (no tenant_id, no RLS), so a bare findById would accept
+     * any user on the platform as assignee. Require a membership in the task's tenant.
+     * 404 (not 403) so the response doesn't reveal that the user exists elsewhere.
+     */
+    private User findAssigneeInTenant(UUID tenantId, UUID assigneeId) {
+        if (tenantUserRepository.findByTenantIdAndUserId(tenantId, assigneeId).isEmpty()) {
+            throw new ResourceNotFoundException("User (assignee)", assigneeId);
+        }
+        return userRepository.findById(assigneeId)
+                .orElseThrow(() -> new ResourceNotFoundException("User (assignee)", assigneeId));
     }
 
     // ── Full-text search ──────────────────────────────────────────────────────

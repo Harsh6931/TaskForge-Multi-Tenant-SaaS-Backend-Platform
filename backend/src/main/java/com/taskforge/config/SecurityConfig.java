@@ -34,7 +34,6 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <p><b>Filter chain order (Phase 2):</b>
  * <pre>
  *   [Servlet filter chain — registered via FilterRegistrationBean]
- *     Order 5  → TenantFilter (Phase 1 — reads X-Tenant-ID header as fallback)
  *     Order 10 → Spring Security FilterChainProxy (this config)
  *                  └─ JwtAuthenticationFilter  ← our filter, runs first inside Security chain
  *                  └─ UsernamePasswordAuthenticationFilter (Spring default — skipped, no form login)
@@ -94,6 +93,11 @@ public class SecurityConfig {
 
                 // Actuator health check — no token required (used by Docker/load balancer)
                 .requestMatchers("/actuator/health").permitAll()
+
+                // Billing: pricing page is public; Stripe calls the webhook with no JWT
+                // (StripeWebhookHandler verifies the Stripe-Signature header instead).
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/billing/plans").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.POST, "/billing/webhook").permitAll()
 
                 // Everything else requires a valid JWT
                 // The JwtAuthenticationFilter populates the SecurityContext;

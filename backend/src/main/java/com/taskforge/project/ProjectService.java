@@ -42,6 +42,7 @@ public class ProjectService {
     private final TenantRepository   tenantRepository;
     private final UserRepository     userRepository;
     private final SoftDeleteService  softDeleteService;
+    private final com.taskforge.billing.UsageGuard usageGuard;
 
     // ── Create ────────────────────────────────────────────────────────────────
 
@@ -57,6 +58,9 @@ public class ProjectService {
      * @return the persisted project as a response DTO
      */
     public ProjectResponse createProject(UUID tenantId, UUID userId, CreateProjectRequest request) {
+        // Plan limit first — before any other work. Throws 402 when the plan is full.
+        usageGuard.checkProjectLimit(tenantId);
+
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant", tenantId));
 

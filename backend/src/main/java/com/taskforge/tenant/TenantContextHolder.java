@@ -3,52 +3,52 @@ package com.taskforge.tenant;
 import java.util.UUID;
 
 /**
- * TenantContextHolder — Thread-local storage for the current request's tenant ID.
+ * TenantContextHolder — Thread-local storage for the current request's tenant and user.
  *
- * Why ThreadLocal?
- *   Each HTTP request is handled on a dedicated thread from Spring's thread pool.
- *   ThreadLocal gives each thread its own isolated copy of the variable, so tenant A's
- *   request can never see tenant B's tenant_id — even if both requests are processed
- *   simultaneously on different threads.
+ * <p><b>Lifecycle:</b>
+ * <ul>
+ *   <li>SET   → {@code JwtAuthenticationFilter} / {@code ApiKeyAuthenticationFilter},
+ *               from the verified token or key — never from a client-supplied header.</li>
+ *   <li>READ  → {@link TenantAwareJpaTransactionManager} at the start of every transaction,
+ *               which copies these values into PostgreSQL session variables for RLS.</li>
+ *   <li>CLEAR → the same filters' {@code finally} blocks — CRITICAL to prevent thread-pool
+ *               leakage where a reused thread still holds a stale tenant ID.</li>
+ * </ul>
  *
- * Lifecycle (managed by TenantFilter):
- *   SET  → TenantFilter.doFilterInternal() — before handing off to the next filter
- *   GET  → TenantConnectionInterceptor / services that need the tenant ID
- *   CLEAR → TenantFilter.doFilterInternal() finally block — CRITICAL to prevent
- *           thread-pool leakage where a reused thread still holds a stale tenant ID.
+ * <p><b>Why plain ThreadLocal and not InheritableThreadLocal?</b>
+ * An InheritableThreadLocal copies its value into a thread when the thread is
+ * <em>created</em>. Executor pools create threads once and reuse them, so a pooled
+ * {@code @Async} worker would keep the tenant of whichever request happened to spawn it —
+ * a cross-tenant leak. Background work must receive the tenant ID explicitly instead.
  */
 public final class TenantContextHolder {
 
-    // InheritableThreadLocal so that async tasks spawned from a request thread
-    // automatically inherit the tenant context (e.g., @Async methods).
-    private static final InheritableThreadLocal<UUID> TENANT_ID_HOLDER =
-            new InheritableThreadLocal<>();
+    private static final ThreadLocal<UUID> TENANT_ID = new ThreadLocal<>();
+    private static final ThreadLocal<UUID> USER_ID   = new ThreadLocal<>();
 
-    // Utility class — no instantiation
     private TenantContextHolder() {}
 
-    /**
-     * Store the current tenant ID for this thread.
-     * Called by TenantFilter at the start of every request.
-     */
     public static void setTenantId(UUID tenantId) {
-        TENANT_ID_HOLDER.set(tenantId);
+        TENANT_ID.set(tenantId);
     }
 
-    /**
-     * Retrieve the current tenant ID.
-     * Returns null if no tenant context has been set (e.g., public endpoints).
-     */
+    /** Returns null if no tenant has been selected (public endpoint or tenantless user). */
     public static UUID getTenantId() {
-        return TENANT_ID_HOLDER.get();
+        return TENANT_ID.get();
     }
 
-    /**
-     * Remove the tenant ID from this thread.
-     * MUST be called in the finally block of TenantFilter to prevent thread-pool leakage:
-     * if a thread is reused (pool), the old tenant ID would bleed into the next request.
-     */
+    public static void setUserId(UUID userId) {
+        USER_ID.set(userId);
+    }
+
+    /** Returns null for unauthenticated requests and for API-key requests (no user). */
+    public static UUID getUserId() {
+        return USER_ID.get();
+    }
+
+    /** MUST be called in a finally block at the end of every request. */
     public static void clear() {
-        TENANT_ID_HOLDER.remove();
+        TENANT_ID.remove();
+        USER_ID.remove();
     }
 }

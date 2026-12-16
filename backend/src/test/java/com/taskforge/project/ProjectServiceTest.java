@@ -40,6 +40,7 @@ class ProjectServiceTest {
     @Mock TenantRepository   tenantRepository;
     @Mock UserRepository     userRepository;
     @Mock SoftDeleteService  softDeleteService;
+    @Mock com.taskforge.billing.UsageGuard usageGuard;
 
     @InjectMocks ProjectService projectService;
 
@@ -90,6 +91,20 @@ class ProjectServiceTest {
         assertThat(response.description()).isEqualTo("Our API project");
         assertThat(response.createdById()).isEqualTo(userId);
         verify(projectRepository).save(any(Project.class));
+    }
+
+    @Test
+    @DisplayName("createProject: plan full — 402 from UsageGuard, nothing loaded or saved")
+    void createProject_planLimitReached_throws402BeforeAnyWork() {
+        doThrow(new com.taskforge.common.exception.PlanLimitExceededException("projects", 3, 3))
+                .when(usageGuard).checkProjectLimit(tenantId);
+
+        assertThatThrownBy(() -> projectService.createProject(tenantId, userId,
+                new CreateProjectRequest("One too many", null)))
+                .isInstanceOf(com.taskforge.common.exception.PlanLimitExceededException.class);
+
+        verifyNoInteractions(tenantRepository, userRepository);
+        verify(projectRepository, never()).save(any());
     }
 
     @Test

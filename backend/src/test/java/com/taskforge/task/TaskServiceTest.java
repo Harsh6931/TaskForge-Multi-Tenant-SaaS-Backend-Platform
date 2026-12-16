@@ -16,6 +16,7 @@ import com.taskforge.task.repository.LabelRepository;
 import com.taskforge.task.repository.TaskRepository;
 import com.taskforge.tenant.entity.Tenant;
 import com.taskforge.tenant.repository.TenantRepository;
+import com.taskforge.user.repository.TenantUserRepository;
 import com.taskforge.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -51,6 +52,7 @@ class TaskServiceTest {
     @Mock ProjectRepository projectRepository;
     @Mock TenantRepository  tenantRepository;
     @Mock UserRepository    userRepository;
+    @Mock TenantUserRepository tenantUserRepository;
     @Mock LabelRepository   labelRepository;
     @Mock SoftDeleteService softDeleteService;
 
@@ -131,26 +133,72 @@ class TaskServiceTest {
                 .isInstanceOf(OptimisticLockConflictException.class)
                 .hasMessageContaining("version");
 
-        verify(taskRepository, never()).save(any());
+        verify(taskRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    @DisplayName("updateTask: correct version — increments version on save")
-    void updateTask_versionMatch_incrementsVersion() {
+    @DisplayName("updateTask: correct version — flushes immediately; Hibernate @Version owns the increment")
+    void updateTask_versionMatch_flushesThroughVersionGuard() {
         UUID taskId = UUID.randomUUID();
         Task task = buildTask(TaskStatus.BACKLOG, 0);
         task.setId(taskId);
 
         when(taskRepository.findById(taskId)).thenReturn(Optional.of(task));
-        when(taskRepository.save(task)).thenReturn(task);
+        when(taskRepository.saveAndFlush(task)).thenReturn(task);
 
         UpdateTaskRequest request = new UpdateTaskRequest(
                 "Updated Title", null, null, null, null, null, 0);
 
         TaskResponse response = taskService.updateTask(taskId, request);
 
-        assertThat(response.version()).isEqualTo(1); // incremented
+        // The increment belongs to Hibernate's @Version (UPDATE ... WHERE version = 0),
+        // which only happens on a real flush — the service must not bump it itself,
+        // and must flush immediately so a concurrent-write conflict surfaces as 409.
+        verify(taskRepository).saveAndFlush(task);
+        verify(taskRepository, never()).save(any());
+        assertThat(task.getVersion()).isZero();
         assertThat(response.title()).isEqualTo("Updated Title");
+    }
+
+    // ── assignee must belong to the tenant ───────────────────────────────────
+
+    @Test
+    @DisplayName("createTask: assignee who is not a member of the tenant — 404, nothing saved")
+    void createTask_assigneeFromOtherTenant_throws404() {
+        UUID outsiderId = UUID.randomUUID();
+        CreateTaskRequest request = new CreateTaskRequest(
+                "Task", null, TaskPriority.LOW, outsiderId, null);
+
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+        when(tenantUserRepository.findByTenantIdAndUserId(tenantId, outsiderId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.createTask(projectId, tenantId, request))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("assignee");
+
+        verify(userRepository, never()).findById(any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateTask: reassigning to a non-member of the task's tenant — 404, nothing written")
+    void updateTask_assigneeFromOtherTenant_throws404() {
+        UUID taskId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        Task task = buildTask(TaskStatus.BACKLOG, 0);
+        task.setId(taskId);
+
+        when(taskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(tenantUserRepository.findByTenantIdAndUserId(tenantId, outsiderId)).thenReturn(Optional.empty());
+
+        UpdateTaskRequest request = new UpdateTaskRequest(
+                null, null, null, null, outsiderId, null, 0);
+
+        assertThatThrownBy(() -> taskService.updateTask(taskId, request))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verify(taskRepository, never()).saveAndFlush(any());
     }
 
     // ── updateTask — status machine ───────────────────────────────────────────
@@ -163,7 +211,7 @@ class TaskServiceTest {
         task.setId(taskId);
 
         when(taskRepository.findById(taskId)).thenReturn(Optional.of(task));
-        when(taskRepository.save(task)).thenReturn(task);
+        when(taskRepository.saveAndFlush(task)).thenReturn(task);
 
         UpdateTaskRequest request = new UpdateTaskRequest(
                 null, null, TaskStatus.IN_PROGRESS, null, null, null, 0);
@@ -181,7 +229,7 @@ class TaskServiceTest {
         task.setId(taskId);
 
         when(taskRepository.findById(taskId)).thenReturn(Optional.of(task));
-        when(taskRepository.save(task)).thenReturn(task);
+        when(taskRepository.saveAndFlush(task)).thenReturn(task);
 
         UpdateTaskRequest request = new UpdateTaskRequest(
                 null, null, TaskStatus.IN_PROGRESS, null, null, null, 2);
@@ -207,7 +255,7 @@ class TaskServiceTest {
                 .hasMessageContaining("DONE")
                 .hasMessageContaining("BACKLOG");
 
-        verify(taskRepository, never()).save(any());
+        verify(taskRepository, never()).saveAndFlush(any());
     }
 
     @Test

@@ -1,8 +1,14 @@
 package com.taskforge.config;
 
+import com.taskforge.tenant.TenantAwareJpaTransactionManager;
+import jakarta.persistence.EntityManagerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.transaction.TransactionManagerCustomizers;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * JpaConfig — Activates Spring Data JPA features needed by the entity layer.
@@ -29,5 +35,18 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @EnableJpaAuditing
 @EnableJpaRepositories(basePackages = "com.taskforge")
 public class JpaConfig {
-    // No beans needed — annotations activate the Spring Data JPA features.
+
+    /**
+     * Replaces Spring Boot's default JpaTransactionManager (Boot backs off when a
+     * TransactionManager bean exists) with one that binds the tenant/user context to
+     * PostgreSQL at the start of every transaction — this is what makes RLS active.
+     */
+    @Bean
+    public PlatformTransactionManager transactionManager(
+            EntityManagerFactory entityManagerFactory,
+            ObjectProvider<TransactionManagerCustomizers> customizers) {
+        TenantAwareJpaTransactionManager tm = new TenantAwareJpaTransactionManager(entityManagerFactory);
+        customizers.ifAvailable(c -> c.customize(tm));
+        return tm;
+    }
 }

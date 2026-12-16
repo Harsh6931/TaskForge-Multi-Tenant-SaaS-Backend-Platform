@@ -1,7 +1,11 @@
 package com.taskforge.tenant.repository;
 
 import com.taskforge.tenant.entity.Tenant;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -41,4 +45,14 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
      * Faster than {@code findBySlug(...).isPresent()} — generates a COUNT query.
      */
     boolean existsBySlug(String slug);
+
+    /**
+     * Loads the tenant with SELECT ... FOR UPDATE. Used by UsageGuard to serialise
+     * limit checks per tenant: without the lock, two concurrent "create project"
+     * requests could both count 2 (limit 3) and both insert, ending at 4. The lock is
+     * held until the surrounding transaction commits, so the second request counts 3.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM Tenant t WHERE t.id = :id")
+    Optional<Tenant> findByIdForUpdate(@Param("id") UUID id);
 }

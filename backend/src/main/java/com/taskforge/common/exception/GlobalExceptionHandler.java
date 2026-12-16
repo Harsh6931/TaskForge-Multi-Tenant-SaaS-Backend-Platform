@@ -3,6 +3,7 @@ package com.taskforge.common.exception;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -82,12 +83,85 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
+    // ── Phase 4: billing ───────────────────────────────────────────────────────
+
+    /**
+     * 402 Payment Required — the request is valid but the tenant's plan doesn't allow it.
+     * The extra properties let a client show "3 of 3 projects used — upgrade" and send
+     * the user straight to checkout without hard-coding anything.
+     */
+    @ExceptionHandler(PlanLimitExceededException.class)
+    public ProblemDetail handlePlanLimitExceeded(PlanLimitExceededException ex) {
+        log.info("Plan limit exceeded: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PAYMENT_REQUIRED, ex.getMessage());
+        problem.setTitle("Plan Limit Exceeded");
+        problem.setType(URI.create("about:blank"));
+        problem.setProperty("limitType", ex.getLimitType());
+        problem.setProperty("current", ex.getCurrent());
+        problem.setProperty("maximum", ex.getMaximum());
+        problem.setProperty("upgradeUrl", "/billing/checkout-session");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidStripeSignatureException.class)
+    public ProblemDetail handleInvalidStripeSignature(InvalidStripeSignatureException ex) {
+        log.warn("Rejected webhook: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Invalid Webhook Signature");
+        problem.setType(URI.create("about:blank"));
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidCheckoutRequestException.class)
+    public ProblemDetail handleInvalidCheckout(InvalidCheckoutRequestException ex) {
+        log.warn("Checkout refused: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Checkout Not Allowed");
+        problem.setType(URI.create("about:blank"));
+        return problem;
+    }
+
+    @ExceptionHandler(PaymentProviderException.class)
+    public ProblemDetail handlePaymentProvider(PaymentProviderException ex) {
+        log.error("Payment provider error: {}", ex.getMessage(), ex);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
+                "The payment provider could not process the request. Please try again later.");
+        problem.setTitle("Payment Provider Error");
+        problem.setType(URI.create("about:blank"));
+        return problem;
+    }
+
+    @ExceptionHandler(ResourceConflictException.class)
+    public ProblemDetail handleResourceConflict(ResourceConflictException ex) {
+        log.warn("Conflict: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Resource Already Exists");
+        problem.setType(URI.create("about:blank"));
+        return problem;
+    }
+
     // ── 409 Conflict — Optimistic Lock ─────────────────────────────────────────
 
     @ExceptionHandler(OptimisticLockConflictException.class)
     public ProblemDetail handleOptimisticLock(OptimisticLockConflictException ex) {
         log.warn("Optimistic lock conflict: {}", ex.getMessage());
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Concurrent Modification Conflict");
+        problem.setType(URI.create("about:blank"));
+        problem.setProperty("hint", "Fetch the latest task version and retry the request.");
+        return problem;
+    }
+
+    /**
+     * Raised by Hibernate's {@code @Version} check when another transaction committed a
+     * change to the same row between our read and our write (a true race, which the
+     * explicit version comparison in the service cannot catch).
+     */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ProblemDetail handleConcurrentWrite(ObjectOptimisticLockingFailureException ex) {
+        log.warn("Concurrent write lost the version race: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "The resource was modified by another request while this one was in progress.");
         problem.setTitle("Concurrent Modification Conflict");
         problem.setType(URI.create("about:blank"));
         problem.setProperty("hint", "Fetch the latest task version and retry the request.");

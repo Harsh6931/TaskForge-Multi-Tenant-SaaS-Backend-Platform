@@ -9,6 +9,7 @@ import com.taskforge.common.exception.InvalidCredentialsException;
 import com.taskforge.common.exception.InvalidTokenException;
 import com.taskforge.common.exception.TenantAccessDeniedException;
 import com.taskforge.config.JwtProperties;
+import com.taskforge.tenant.DbSessionContext;
 import com.taskforge.tenant.entity.Tenant;
 import com.taskforge.tenant.repository.TenantRepository;
 import com.taskforge.user.entity.TenantUser;
@@ -55,6 +56,7 @@ class AuthServiceTest {
     @Mock private TenantUserRepository   tenantUserRepository;
     @Mock private TenantRepository       tenantRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
+    @Mock private DbSessionContext       dbSessionContext;
 
     // ── Real instances (stateless, no Spring required) ────────────────────────
     private JwtService      jwtService;
@@ -76,7 +78,7 @@ class AuthServiceTest {
 
         authService = new AuthService(
                 userRepository, tenantUserRepository, tenantRepository,
-                refreshTokenRepository, jwtService, passwordEncoder, jwtProperties);
+                refreshTokenRepository, jwtService, passwordEncoder, jwtProperties, dbSessionContext);
     }
 
     // ── signup ────────────────────────────────────────────────────────────────

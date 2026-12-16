@@ -8,7 +8,9 @@ This document contains the exact technical proof, metrics, and automated test ou
 
 - **Architecture**: Shared Database + Shared Schema
 - **Enforcement Engine**: PostgreSQL Row-Level Security (RLS) policies (`FORCE ROW LEVEL SECURITY`)
-- **Context Plumbing**: Spring `OncePerRequestFilter` + `ThreadLocal` (`TenantContextHolder`) + JDBC `SET LOCAL app.current_tenant_id`
+- **Context Plumbing**: JWT/API-key filter → `ThreadLocal` (`TenantContextHolder`) → `TenantAwareJpaTransactionManager` runs `set_config('app.current_tenant_id', ?, true)` at every transaction start
+- **Runtime DB role**: `taskforge_app` (NOSUPERUSER, NOBYPASSRLS, not the table owner) — V10 migration. Before V10 the app connected as a superuser and RLS was silently bypassed.
+- **End-to-end proof**: `TenantIsolationApiIntegrationTest` (13 tests, real HTTP + JWT). Mutation check: switching the test connection back to the superuser makes 7 of them fail.
 - **Validation**: JUnit 5 + Spring Boot + Testcontainers running a full `pgvector/pgvector:pg16` PostgreSQL instance.
 
 ---
@@ -57,5 +59,5 @@ File location: [`backend/src/test/java/com/taskforge/TenantIsolationIntegrationT
 |---|---|---|
 | **RLS Assertions** | **17** | `assertThat` calls in `TenantIsolationIntegrationTest.java` |
 | **Isolation Scenarios** | **4** | Test method count in `TenantIsolationIntegrationTest.java` |
-| **Flyway Migrations** | **7** | Versioned SQL files (`V1` to `V7`) in `db/migration` |
+| **Flyway Migrations** | **10** | Versioned SQL files (`V1` to `V10`) in `db/migration` |
 | **RLS Policies Applied** | **13** | Policies defined in `V7__enable_rls.sql` |

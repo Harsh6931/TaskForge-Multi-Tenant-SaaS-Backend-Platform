@@ -65,8 +65,12 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: taskforge
-      DB_USER: taskforge
-      DB_PASSWORD: taskforge
+      # Runtime connection: least-privilege role, subject to RLS (see V10 migration)
+      DB_USER: taskforge_app
+      DB_PASSWORD: taskforge_app
+      # Flyway migrations only: schema owner (superuser — bypasses RLS, never serves requests)
+      DB_MIGRATION_USER: taskforge
+      DB_MIGRATION_PASSWORD: taskforge
       REDIS_HOST: redis
       REDIS_PORT: 6379
       JWT_SECRET: local-dev-jwt-secret-change-in-prod

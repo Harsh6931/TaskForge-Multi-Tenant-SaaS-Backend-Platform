@@ -48,3 +48,12 @@ logging:
     org.flywaydb: INFO
     org.testcontainers: INFO
     com.zaxxer.hikari: WARN
+
+# Phase 4: tests sign webhook payloads with this secret (see StripeTestEvents).
+# The Stripe API itself is never called in tests — StripeCheckoutGateway is mocked.
+app:
+  stripe:
+    secret-key: sk_test_unused_in_tests
+    webhook-secret: whsec_test_secret_for_signing
+    success-url: http://localhost:5173/billing/success
+    cancel-url: http://localhost:5173/billing/cancel

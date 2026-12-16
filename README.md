@@ -10,8 +10,9 @@ TaskForge utilizes a **Shared Database + Shared Schema** architecture. Data isol
 
 ### Key Architecture Components
 1. **Database Enforced Isolation**: RLS policies on 13 tenant-scoped tables (`tenant_id = current_setting('app.current_tenant_id')::uuid`).
-2. **Dynamic Context Injection**: Spring `OncePerRequestFilter` extracts tenant context per request and executes `SET LOCAL app.current_tenant_id` on the JDBC transaction connection.
-3. **Integration Test Proof**: Automated integration tests executing against a real PostgreSQL instance via **Testcontainers**.
+2. **Dynamic Context Injection**: the JWT / API-key filter puts the verified tenant and user into a `ThreadLocal`; a custom `TenantAwareJpaTransactionManager` binds them with `set_config('app.current_tenant_id', ?, true)` at the start of **every** transaction, so no code path can forget it.
+3. **Least-Privilege Connection**: the backend connects as `taskforge_app` (not a superuser, not the table owner — superusers bypass RLS). Flyway alone uses the owner role.
+4. **Integration Test Proof**: Automated integration tests executing against a real PostgreSQL instance via **Testcontainers**, including `TenantIsolationApiIntegrationTest`, which drives real JWTs through the HTTP API. Run against a superuser connection, 7 of its 13 tests fail (cross-tenant read, edit, delete and insert succeed), so it would catch an RLS bypass.
 
 ### Automated Test Proof Output
 
@@ -44,7 +45,7 @@ TaskForge utilizes a **Shared Database + Shared Schema** architecture. Data isol
 |---|---|---|
 | **RLS Assertions** | **17** assertions | [`TenantIsolationIntegrationTest.java`](file:///backend/src/test/java/com/taskforge/TenantIsolationIntegrationTest.java) |
 | **Isolation Scenarios** | **4** scenarios | `JUnit 5` test suite execution |
-| **Database Migrations** | **7** migrations (`V1`–`V7`) | [`backend/src/main/resources/db/migration/`](file:///backend/src/main/resources/db/migration/) |
+| **Database Migrations** | **10** migrations (`V1`–`V10`) | [`backend/src/main/resources/db/migration/`](file:///backend/src/main/resources/db/migration/) |
 | **RLS-Protected Tables** | **13** tables | [`V7__enable_rls.sql`](file:///backend/src/main/resources/db/migration/V7__enable_rls.sql) |
 
 Detailed measurement logs and metric tracking can be found in [`docs/METRICS_PLAYBOOK.md`](file:///docs/METRICS_PLAYBOOK.md).

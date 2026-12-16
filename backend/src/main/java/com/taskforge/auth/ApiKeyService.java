@@ -6,6 +6,7 @@ import com.taskforge.auth.dto.ApiKeyResponse;
 import com.taskforge.auth.entity.ApiKey;
 import com.taskforge.auth.repository.ApiKeyRepository;
 import com.taskforge.auth.util.TokenHashUtil;
+import com.taskforge.tenant.DbSessionContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,6 +41,7 @@ import java.util.UUID;
 public class ApiKeyService {
 
     private final ApiKeyRepository apiKeyRepository;
+    private final DbSessionContext dbSessionContext;
 
     // ── Create ────────────────────────────────────────────────────────────────
 
@@ -138,11 +140,16 @@ public class ApiKeyService {
      */
     public java.util.Optional<ApiKey> validateAndTouch(String rawKey) {
         String hash = TokenHashUtil.sha256(rawKey);
+        // The tenant is unknown until we find the key, so RLS would hide every row.
+        // Policy api_keys_lookup_by_hash exposes only the row whose hash matches.
+        dbSessionContext.bindApiKeyHash(hash);
         return apiKeyRepository.findByKeyHash(hash).flatMap(key -> {
             if (key.isRevoked()) {
                 log.warn("Rejected revoked API key hash prefix={}...", hash.substring(0, 8));
                 return java.util.Optional.empty();
             }
+            // Now the tenant is known — bind it so the last_used_at UPDATE passes RLS.
+            dbSessionContext.bindTenant(key.getTenantId());
             // Best-effort update of last_used_at — don't let this fail the request
             try {
                 key.setLastUsedAt(Instant.now());

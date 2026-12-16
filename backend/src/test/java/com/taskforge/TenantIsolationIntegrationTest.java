@@ -23,9 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p><b>Test strategy:</b>
  * <ol>
  *   <li>Insert tenants and users using raw {@code JdbcTemplate} (no RLS on those tables).</li>
- *   <li>Insert projects inside a transaction with {@code SET LOCAL app.current_tenant_id}
- *       set to the project's owner tenant — required because the FORCE RLS policy's
- *       WITH CHECK clause applies even to the table owner.</li>
+ *   <li>Insert projects inside a transaction whose tenant context is the project's owner
+ *       tenant — required because the RLS policy's WITH CHECK clause applies to INSERTs.</li>
  *   <li>Query ALL projects via {@code ProjectRepository.findAll()} using a DIFFERENT
  *       tenant context — no WHERE clause in application code, deliberately.</li>
  *   <li>Assert zero rows returned — the database's RLS policy enforces isolation.</li>
@@ -37,17 +36,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  * boundaries with NO application-level filter — the WHERE clause is never written
  * by the app — and zero rows are returned. That's the database enforcing isolation."
  *
- * <p><b>RLS behaviour with FORCE ROW LEVEL SECURITY:</b>
- * PostgreSQL's {@code FORCE ROW LEVEL SECURITY} (V7 migration) applies policies
- * even to the table owner. Our test datasource connects as the {@code taskforge}
- * user (the table owner). Without {@code FORCE}, the owner would bypass RLS and
- * the test would give a false positive. With {@code FORCE}, the policy applies
- * unconditionally — which is what we verify here.
+ * <p><b>Same mechanism as production:</b>
+ * The test datasource connects as the non-superuser {@code taskforge_app} role (a
+ * superuser would bypass RLS and give a false positive). The tests only set
+ * {@link TenantContextHolder} — exactly what the JWT filter does — and the
+ * {@code TenantAwareJpaTransactionManager} binds it to the DB session when
+ * {@code transactionTemplate} begins the transaction. No hand-written SET statements.
  *
- * <p><b>NOTE — SET LOCAL scope:</b>
- * {@code SET LOCAL} scopes the variable to the current transaction only. All
- * project INSERTs and SELECTs in this test are wrapped in {@code transactionTemplate}
- * to ensure the variable is active for the duration of each operation.
+ * <p>The full HTTP-level proof (real JWTs through the real controllers) lives in
+ * {@link TenantIsolationApiIntegrationTest}.
  */
 @DisplayName("RLS Tenant Isolation Integration Tests")
 class TenantIsolationIntegrationTest extends AbstractIntegrationTest {
@@ -85,23 +82,16 @@ class TenantIsolationIntegrationTest extends AbstractIntegrationTest {
     /**
      * Inserts a project row inside a transaction scoped to {@code tenantId}.
      *
-     * <p>WHY: The RLS policy's WITH CHECK expression (derived from the USING clause
-     * in V7) requires {@code tenant_id = current_setting('app.current_tenant_id')::uuid}
-     * even for INSERT. This method wraps the INSERT in a transaction and sets
-     * {@code SET LOCAL app.current_tenant_id = tenantId} so the INSERT is allowed.
-     *
-     * <p>The table owner ({@code taskforge}) is still subject to FORCE RLS.
+     * <p>WHY: The RLS policy's WITH CHECK expression (derived from the USING clause)
+     * requires {@code tenant_id} to equal the session's tenant even for INSERT. Running
+     * the INSERT with {@code tenantId} as the current tenant makes it allowed.
      */
     private UUID seedProject(UUID tenantId, UUID createdBy, String name) {
         UUID projectId = UUID.randomUUID();
-        transactionTemplate.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL ROLE taskforge_app");
-            jdbcTemplate.execute("SET LOCAL app.current_tenant_id = '" + tenantId + "'");
-            jdbcTemplate.update(
-                    "INSERT INTO projects (id, tenant_id, name, created_by) VALUES (?, ?, ?, ?)",
-                    projectId, tenantId, name, createdBy);
-            return null;
-        });
+        asTenant(tenantId, () -> transactionTemplate.execute(status ->
+                jdbcTemplate.update(
+                        "INSERT INTO projects (id, tenant_id, name, created_by) VALUES (?, ?, ?, ?)",
+                        projectId, tenantId, name, createdBy)));
         return projectId;
     }
 
@@ -110,11 +100,18 @@ class TenantIsolationIntegrationTest extends AbstractIntegrationTest {
      * Uses no application-level WHERE clause — RLS provides the isolation.
      */
     private List<Project> findAllAs(UUID tenantId) {
-        return transactionTemplate.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL ROLE taskforge_app");
-            jdbcTemplate.execute("SET LOCAL app.current_tenant_id = '" + tenantId + "'");
-            return projectRepository.findAll();  // ← no WHERE clause — RLS filters rows
-        });
+        return asTenant(tenantId, () -> transactionTemplate.execute(status ->
+                projectRepository.findAll()));  // ← no WHERE clause — RLS filters rows
+    }
+
+    /** Runs {@code work} with {@code tenantId} as the request's tenant, like the JWT filter. */
+    private <T> T asTenant(UUID tenantId, java.util.function.Supplier<T> work) {
+        TenantContextHolder.setTenantId(tenantId);
+        try {
+            return work.get();
+        } finally {
+            TenantContextHolder.clear();
+        }
     }
 
     // ──────────────────────────────────────────────────────────────────────────
