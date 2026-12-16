@@ -164,7 +164,7 @@ class TenantIsolationApiIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/projects/{id}/tasks", projectA)
                         .header("Authorization", bearer(tokenA))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"for bob\",\"priority\":\"LOW\",\"assigneeId\":\"" + bob + "\"}"))
+                        .content("{\"title\":\"for bob\",\"priority\":\"LOW\",\"assignee_id\":\"" + bob + "\"}"))
                 .andExpect(status().isNotFound());
     }
 

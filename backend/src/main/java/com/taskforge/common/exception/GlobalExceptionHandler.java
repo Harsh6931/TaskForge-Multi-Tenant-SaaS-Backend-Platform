@@ -1,5 +1,6 @@
 package com.taskforge.common.exception;
 
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -40,6 +41,9 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
+
+    private static final PropertyNamingStrategies.NamingBase SNAKE_CASE =
+            (PropertyNamingStrategies.NamingBase) PropertyNamingStrategies.SNAKE_CASE;
 
     // ── 409 Conflict ──────────────────────────────────────────────────────────
 
@@ -96,10 +100,10 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PAYMENT_REQUIRED, ex.getMessage());
         problem.setTitle("Plan Limit Exceeded");
         problem.setType(URI.create("about:blank"));
-        problem.setProperty("limitType", ex.getLimitType());
+        problem.setProperty("limit_type", ex.getLimitType());
         problem.setProperty("current", ex.getCurrent());
         problem.setProperty("maximum", ex.getMaximum());
-        problem.setProperty("upgradeUrl", "/billing/checkout-session");
+        problem.setProperty("upgrade_url", "/billing/checkout-session");
         return problem;
     }
 
@@ -224,7 +228,8 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleValidationErrors(MethodArgumentNotValidException ex) {
         Map<String, String> errors = ex.getBindingResult().getFieldErrors().stream()
                 .collect(Collectors.toMap(
-                        FieldError::getField,
+                        // Report the field as the client sent it (snake_case), not the Java name.
+                        fe -> SNAKE_CASE.translate(fe.getField()),
                         fe -> fe.getDefaultMessage() != null ? fe.getDefaultMessage() : "Invalid value",
                         // If multiple violations on same field, concatenate messages
                         (existing, replacement) -> existing + "; " + replacement

@@ -1,6 +1,11 @@
 # Central configuration file for Spring boot application.
 #wires together PostgreSQL, Flyway, Redis, JWT auth, Stripe, and your AI microservice.
 spring:
+  # JSON field names follow API_CONTRACT.md: snake_case (access_token, next_cursor, plan_id).
+  # Applies to request and response bodies of every DTO.
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+
   application:
     name: taskforge-backend
 

@@ -1,6 +1,9 @@
 package com.taskforge.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import com.taskforge.auth.dto.*;
 import com.taskforge.common.exception.EmailAlreadyExistsException;
 import com.taskforge.common.exception.GlobalExceptionHandler;
@@ -40,7 +43,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthControllerTest {
 
     private MockMvc mockMvc;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    /** Same naming as the app (spring.jackson.property-naming-strategy: SNAKE_CASE). */
+    private final ObjectMapper objectMapper = Jackson2ObjectMapperBuilder.json()
+            .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE).build();
 
     @Mock
     private AuthService authService;
@@ -52,6 +57,7 @@ class AuthControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(authController)
                 .setControllerAdvice(new GlobalExceptionHandler())
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .build();
     }
 
@@ -68,8 +74,8 @@ class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(
                                 new SignupRequest("bob@example.com", "password123", "Bob"))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accessToken").value("access-token"))
-                .andExpect(jsonPath("$.refreshToken").value("refresh-token"))
+                .andExpect(jsonPath("$.access_token").value("access-token"))
+                .andExpect(jsonPath("$.refresh_token").value("refresh-token"))
                 .andExpect(jsonPath("$.tenants").isArray());
     }
 
@@ -162,8 +168,8 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new RefreshRequest("raw-refresh-token"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accessToken").value("new-at"))
-                .andExpect(jsonPath("$.refreshToken").value("new-rt"));
+                .andExpect(jsonPath("$.access_token").value("new-at"))
+                .andExpect(jsonPath("$.refresh_token").value("new-rt"));
     }
 
     // ── POST /auth/logout ─────────────────────────────────────────────────────

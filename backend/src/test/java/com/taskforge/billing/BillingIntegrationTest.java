@@ -80,10 +80,10 @@ class BillingIntegrationTest extends AbstractIntegrationTest {
 
         createProject("Project 4")
                 .andExpect(status().isPaymentRequired())
-                .andExpect(jsonPath("$.limitType").value("projects"))
+                .andExpect(jsonPath("$.limit_type").value("projects"))
                 .andExpect(jsonPath("$.current").value(3))
                 .andExpect(jsonPath("$.maximum").value(3))
-                .andExpect(jsonPath("$.upgradeUrl").value("/billing/checkout-session"));
+                .andExpect(jsonPath("$.upgrade_url").value("/billing/checkout-session"));
 
         sendWebhook(subscriptionEvent("evt_up", "customer.subscription.created", "sub_1", "active", tenantId, "PRO"))
                 .andExpect(status().isOk());
@@ -91,7 +91,7 @@ class BillingIntegrationTest extends AbstractIntegrationTest {
         createProject("Project 4").andExpect(status().isCreated());
         mockMvc.perform(get("/billing/subscription").header("Authorization", bearer(memberToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.planName").value("PRO"))
+                .andExpect(jsonPath("$.plan_name").value("PRO"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
     }
 
@@ -223,7 +223,7 @@ class BillingIntegrationTest extends AbstractIntegrationTest {
 
         checkout(adminToken, planId("PRO"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.checkoutUrl").value("https://checkout.stripe.test/c/pay_123"));
+                .andExpect(jsonPath("$.checkout_url").value("https://checkout.stripe.test/c/pay_123"));
         checkout(memberToken, planId("PRO")).andExpect(status().isForbidden());
         checkout(adminToken, planId("FREE")).andExpect(status().isConflict());
 
@@ -250,7 +250,7 @@ class BillingIntegrationTest extends AbstractIntegrationTest {
         }
         mockMvc.perform(get("/projects").header("Authorization", "ApiKey " + rawKey))
                 .andExpect(status().isPaymentRequired())
-                .andExpect(jsonPath("$.limitType").value("api_calls"));
+                .andExpect(jsonPath("$.limit_type").value("api_calls"));
 
         mockMvc.perform(get("/projects").header("Authorization", bearer(adminToken))).andExpect(status().isOk());
         assertThat(adminJdbc.queryForObject(
@@ -265,7 +265,7 @@ class BillingIntegrationTest extends AbstractIntegrationTest {
         usePlan(customPlan("TEST_SEATS", 2, 3, 100));
         addMember(adminToken, "bob@else.test", "MEMBER")
                 .andExpect(status().isPaymentRequired())
-                .andExpect(jsonPath("$.limitType").value("seats"));
+                .andExpect(jsonPath("$.limit_type").value("seats"));
 
         usePlan(planId("FREE")); // 5 seats
         addMember(adminToken, "bob@else.test", "MEMBER").andExpect(status().isCreated());
@@ -299,7 +299,7 @@ class BillingIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("ADMIN"))
                 .andReturn().getResponse().getContentAsString();
-        UUID newTenant = UUID.fromString(body.replaceAll(".*\"tenantId\":\"([^\"]+)\".*", "$1"));
+        UUID newTenant = UUID.fromString(body.replaceAll(".*\"tenant_id\":\"([^\"]+)\".*", "$1"));
 
         assertThat(adminJdbc.queryForObject(
                 "SELECT p.name FROM tenants t JOIN plans p ON p.id = t.plan_id WHERE t.id = ?",
@@ -331,7 +331,7 @@ class BillingIntegrationTest extends AbstractIntegrationTest {
     private ResultActions checkout(String token, UUID planId) throws Exception {
         return mockMvc.perform(post("/billing/checkout-session").header("Authorization", bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"planId\":\"" + planId + "\"}"));
+                .content("{\"plan_id\":\"" + planId + "\"}"));
     }
 
     private ResultActions addMember(String token, String email, String role) throws Exception {
